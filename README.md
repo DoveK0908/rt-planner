@@ -61,3 +61,37 @@ localization/facts/         8 种语言的技能/天赋文本
 icons/ backgrounds/         抓取补齐的图片资源
 _backup/                    2.CAdulc1G.js.orig 原始未改动文件
 ```
+
+---
+
+## 手机上用（GitHub Pages）
+
+线上版：<https://dovek0908.github.io/rt-planner/>
+
+仓库：<https://github.com/DoveK0908/rt-planner>（公开，`main` 分支即站点根目录）
+
+手机浏览器直接打开上面那条链接就能用，不必装任何东西。存档存在浏览器 `localStorage` 里，**手机和电脑各存各的**，互不同步；想跨设备搬档案，用页面上的 **Copy build code** / **Load Code** 复制粘贴一段配置即可。
+
+为了能放在 `/<仓库名>/` 这种子路径下运行，另外改了三处绝对路径（原文件备份在 `_backup/ghpages/`）：
+
+| 文件 | 原 | 改 |
+| --- | --- | --- |
+| `_app/immutable/nodes/0.cFHp6BUV.js` | `fetch(\`/localization/facts/...\`)` | `fetch(\`localization/facts/...\`)` |
+| `_app/immutable/nodes/2.CAdulc1G.js` | 同上 | 同上 |
+| `index.html` | 同上 + `src="/nexus-logo.svg"` | 同上 + `./nexus-logo.svg` |
+
+仓库根目录还放了 `.nojekyll`——没有它，GitHub Pages 的 Jekyll 会吃掉 `_app/` 这种下划线开头的目录，页面直接白屏。改完这些，根路径（本地 `127.0.0.1:8123`）和子路径（Pages）都能跑。
+
+## 目录里有什么
+
+```
+index.html            单页入口
+__data.json           角色/职业/天赋数据（devalue 扁平数组）
+_app/immutable/       SvelteKit 前端代码（打过补丁）
+icons/                1217 张图标（天赋、装备、职业）
+backgrounds/          attribute_background.png / skill_background.png
+localization/facts/   8 种语言的名称与描述文本
+server.js             零依赖静态服务器
+start.bat / stop.bat  本地启动 / 停止（英文名，双击即用）
+_backup/              被改文件的原始副本
+```
