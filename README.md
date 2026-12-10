@@ -1,0 +1,63 @@
+# WH40K Rogue Trader 角色规划器 · 本地版
+
+上游站点：<https://rt-planner.pages.dev/>（本目录是它的离线镜像，约 34MB）
+
+断网也能用。**预设队友的加点已经解锁**：预设数值仍然保留，但可以随意改动。
+
+安装位置：`D:\Tools\RT-Planner-Local\`。桌面快捷方式 `RT Planner` 指向这里的 `start.bat`，整个目录可以随意搬走，搬完改一下快捷方式的「目标」即可。
+
+---
+
+## 怎么运行
+
+1. 双击桌面的 **`RT Planner`** 快捷方式，或本目录里的 **`start.bat`**
+2. 浏览器会自动打开 <http://127.0.0.1:8123/>
+3. 用完想关服务器：关掉那个最小化的 `RT Planner Server` 窗口，或双击 **`stop.bat`**
+
+需要 Node.js 或 Python 二者之一（本机两个都有）。`start.bat` 会优先用 `node server.js`，找不到 Node 就退回到 `py -3 -m http.server`，再退到 `python -m http.server`。端口上已经有服务器在跑时，它只会打开页面，不会重复启动。
+
+> 直接双击 `index.html` 是不行的：页面启动时会去 `/localization/facts/*.json` 取本地化文本，`file://` 协议下会被浏览器拦住，必须走本地 HTTP。
+
+---
+
+## 改了什么
+
+对 `_app/immutable/nodes/2.CAdulc1G.js` 做了 6 处解锁（原文件备份在 `_backup/2.CAdulc1G.js.orig`）：
+
+| 原判定 | 改成 | 效果 |
+| --- | --- | --- |
+| `Pe.disabled = prebuild != null` | `!1` | 等级加点条目可点 |
+| `vt.disabled = prebuild != null` | `!1` | 属性 `–` 可点 |
+| `At.disabled = prebuild != null` | `!1` | 属性 `+` 可点 |
+| `Le.disabled = prebuild != null` | `!1` | 起源路径按钮可点 |
+| `m.disabled = prebuild?.minLevel >= choice.level` | `!1` | 超过预设等级的天赋/技能/属性条目可点 |
+| `Y.disabled = !FirstCareerPath \|\| prebuild?.minLevel >= 16` | `!FirstCareerPath` | 第二职业路径（Archetype）在预设下也能换 |
+
+预设本身的数据没有删：`prebuild.bonusFacts` 还在起作用，所以队友的固有天赋加值不会丢，只是界面不再锁死。
+
+另外把首次运行的默认界面语言设成中文（`index.html` 里写一段小脚本，只在 localStorage 里还没有 `lang` 时写入 `cn`；之后用顶部的语言按钮随时切换）。
+
+---
+
+## 几点须知
+
+- **加点上限还是原版规则**：总共 6 次（每次 +5）、单项最多 2 次。预设队友正好用满 6 次，所以载入后显示「可用点数: 0」；点 `–` 退回一点，`+` 就能重新分配。想突破这个上限，说一声，把常量改掉即可。
+- 界面上 Charge / Endure / Daring Breach 这类灰掉的条目不是「锁住」，是职业路径自动授予的固定特性，本来就不该点。
+- 存档存在浏览器 localStorage 里，换浏览器/清缓存就没了。用 `Copy build code` 导出文本更保险。
+- 本地镜像是抓取时的快照，上游更新后不会自动同步。
+- 图标与背景是额外抓取的（`icons/` 1177 个、`backgrounds/` 2 张），上游本来就缺的那批仍会显示空白小方块。
+
+---
+
+## 目录结构
+
+```
+start.bat / stop.bat        启动 / 停止本地服务器（纯 ASCII，CRLF）
+server.js                   零依赖静态服务器，node server.js [port]，默认 8123
+index.html                  入口（含默认语言 cn 的小脚本）
+__data.json                 角色与预设数据
+_app/immutable/             前端 JS/CSS
+localization/facts/         8 种语言的技能/天赋文本
+icons/ backgrounds/         抓取补齐的图片资源
+_backup/                    2.CAdulc1G.js.orig 原始未改动文件
+```
