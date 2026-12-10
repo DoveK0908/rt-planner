@@ -79,6 +79,7 @@ _backup/                    2.CAdulc1G.js.orig 原始未改动文件
 | `_app/immutable/nodes/0.cFHp6BUV.js` | `fetch(\`/localization/facts/...\`)` | `fetch(\`localization/facts/...\`)` |
 | `_app/immutable/nodes/2.CAdulc1G.js` | 同上 | 同上 |
 | `index.html` | 同上 + `src="/nexus-logo.svg"` | 同上 + `./nexus-logo.svg` |
+| `_app/immutable/nodes/2.CAdulc1G.js` | `src=\`/icons/...\``（4 处）、`src=\`/backgrounds/...\``（2 处） | 去掉开头的 `/`，图标与背景图才在子路径下加载 |
 
 仓库根目录还放了 `.nojekyll`——没有它，GitHub Pages 的 Jekyll 会吃掉 `_app/` 这种下划线开头的目录，页面直接白屏。改完这些，根路径（本地 `127.0.0.1:8123`）和子路径（Pages）都能跑。
 
