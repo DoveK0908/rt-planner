@@ -8,9 +8,11 @@
  *      entries never move, so legacy build codes keep decoding identically);
  *   3. draws the switch panel in the lower-right corner.
  *
- * Build codes: unchanged (version 3) when no mod fact is selected; version 4
- * (dictionaries with the appended mod entries) when a mod fact is part of the
- * build.  The decoder reads the version first and picks base or extended widths.
+ * Build codes: unchanged (version 3) when the build only uses base game
+ * selections; version 4 (dictionaries with the appended mod entries) when a
+ * mod fact is selected or a base fact is chosen from a group entry that only
+ * a mod adds (e.g. Origins' 非法灵能者 player origin and its psyker list).
+ * The decoder reads the version first and picks base or extended widths.
  */
 (function () {
   "use strict";
@@ -22,10 +24,22 @@
   const HINTS = {
     homeworlds: "8 个新起源故乡与相关天赋",
     psykers: "6 个新灵能学派、灵能职业与升格特性",
-    biomancy: "生物系灵能者的新能力与天赋"
+    biomancy: "生物系灵能者的新能力与天赋",
+    origins: "3 个新出身：Pariah、Augmenticist、Unsanctioned Psyker"
   };
   const newFactIds = new Set();
   for (const mk of ORDER) for (const id of Object.keys((MODS[mk] && MODS[mk].facts) || {})) newFactIds.add(id);
+  // (owner fact, group, added feature) triples introduced by mods into existing
+  // base facts.  Used only by needsV4(); transformPayload does the real merge.
+  const addedChoices = [];
+  for (const mk of ORDER) {
+    const bg = (MODS[mk] && MODS[mk].baseGroups) || {};
+    for (const owner of Object.keys(bg)) {
+      for (const g of Object.keys(bg[owner])) {
+        for (const id of (bg[owner][g] && bg[owner][g].add) || []) addedChoices.push({ owner, group: g, fact: id });
+      }
+    }
+  }
 
   // Same group aliasing as the planner's codec (yt()).
   function mapGroup(raw) {
@@ -102,12 +116,23 @@
   function needsV4(build) {
     if (!build) return false;
     const paths = [build.OriginPath, build.FirstCareerPath, build.SecondCareerPath, build.ExemplarPath];
+    // Facts owned by the build (same idea as the planner's getFactDict).
+    const owned = new Set();
+    const selections = [];
     for (const p of paths) {
       if (!p) continue;
+      if (p.id) { if (newFactIds.has(p.id)) return true; owned.add(p.id); }
       for (const le of p.levelingEntries || []) {
+        for (const feat of le.features || []) owned.add(feat);
         for (const sel of le.selections || []) {
-          if (sel && sel.fact && newFactIds.has(sel.fact)) return true;
+          if (sel && sel.fact) { owned.add(sel.fact); selections.push(sel); }
         }
+      }
+    }
+    for (const sel of selections) {
+      if (newFactIds.has(sel.fact)) return true;
+      for (const d of addedChoices) {
+        if (d.fact === sel.fact && d.group === sel.group && owned.has(d.owner)) return true;
       }
     }
     return false;
