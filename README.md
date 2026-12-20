@@ -11,10 +11,10 @@
 ## 怎么运行
 
 1. 双击桌面的 **`RT Planner`** 快捷方式，或本目录里的 **`start.bat`**
-2. 浏览器会自动打开 <http://127.0.0.1:8123/>
-3. 用完想关服务器：关掉那个最小化的 `RT Planner Server` 窗口，或双击 **`stop.bat`**
+2. 启动窗口会一直保持打开，并打印实际地址；服务开始监听后浏览器会自动打开它。默认优先使用 <http://127.0.0.1:8123/>，如果这个端口已被占用或被 Windows 保留，会自动换一个系统分配的空闲端口，以窗口里打印的地址为准。
+3. 用完想关服务器：关掉那个启动窗口，或双击 **`stop.bat`**（它通过 `.rtplanner-server.json` 找到并停止对应的服务进程）。
 
-需要 Node.js 或 Python 二者之一（本机两个都有）。`start.bat` 会优先用 `node server.js`，找不到 Node 就退回到 `py -3 -m http.server`，再退到 `python -m http.server`。端口上已经有服务器在跑时，它只会打开页面，不会重复启动。
+需要 **Node.js**（不再需要 Python）。`start.bat` 在前台运行 `node server.js --open`，找不到 Node 或启动失败时窗口会停住显示错误；正常运行期间窗口不会关闭，按 `Ctrl+C` 或关掉窗口即可退出。也可以直接运行 `node server.js`、`node server.js 8123` 或 `node server.js --stop`。如果本目录记录的服务器仍然健康，再次双击快捷方式只会打开它当前的地址，不会重复启动；如果记录已经过期，会清理后重新启动。
 
 > 直接双击 `index.html` 是不行的：页面启动时会去 `/localization/facts/*.json` 取本地化文本，`file://` 协议下会被浏览器拦住，必须走本地 HTTP。
 
@@ -22,16 +22,16 @@
 
 ## 改了什么
 
-对 `_app/immutable/nodes/2.CAdulc1G.js` 做了 6 处解锁（原文件备份在 `_backup/2.CAdulc1G.js.orig`）：
+对 `_app/immutable/nodes/2.CgImBOSi.js` 做了 6 处解锁（旧版文件与 2026-12-20 同步前的站点备份在 `_backup/` 下）：
 
-| 原判定 | 改成 | 效果 |
+| 位置（新版本混淆后符号） | 现在的判定 | 效果 |
 | --- | --- | --- |
-| `Pe.disabled = prebuild != null` | `!1` | 等级加点条目可点 |
-| `vt.disabled = prebuild != null` | `!1` | 属性 `–` 可点 |
-| `At.disabled = prebuild != null` | `!1` | 属性 `+` 可点 |
-| `Le.disabled = prebuild != null` | `!1` | 起源路径按钮可点 |
-| `m.disabled = prebuild?.minLevel >= choice.level` | `!1` | 超过预设等级的天赋/技能/属性条目可点 |
-| `Y.disabled = !FirstCareerPath \|\| prebuild?.minLevel >= 16` | `!FirstCareerPath` | 第二职业路径（Archetype）在预设下也能换 |
+| 等级/天赋选择按钮 `m.disabled` | `!1` | 预设构筑的选项仍可点选修改 |
+| 起源路径选项 `Ce.disabled` | `!1`，保留 `character==="CustomNavigator" && group==="ChargenOccupation"` 的专属限制 | 预设的出身路径可改，同时不越过秘密角色的职业限制 |
+| 属性 `–` 按钮 `vt.disabled` | 只保留 `StatRaises[p]<=0` | 预设下也能退回已分配的点数 |
+| 属性 `+` 按钮 `Nt.disabled` | 只保留 `StatRaises[p]>=Xt \|\| TotalRaises>=nt` | 预设下也能重新分配点数（仍受原版 6 次、单项 2 次上限约束） |
+| 第一职业路径按钮 `Ae.disabled` | `!1` | 预设下也能重新打开第一职业路径（Archetype）的选择 |
+| 第二职业路径按钮 `de.disabled` | `!FirstCareerPath`（另一处 `ut.disabled` 仍取决于是否存在第二路径） | 有第一路径时就能更换第二职业路径，同时保留「没有第一路径就不能选第二路径」的原有顺序约束 |
 
 预设本身的数据没有删：`prebuild.bonusFacts` 还在起作用，所以队友的固有天赋加值不会丢，只是界面不再锁死。
 
@@ -56,7 +56,7 @@
 - 模组数据（fact 增量、扩展字典、8 种语言的名称与描述）由 `mods-data.js` 承载，随页面一起加载；`mods-runtime.js` 只把已启用模组的内容合并进规划器，基础本地化文件未被改写。图标方面，模组新增 fact 没有对应的上游图标文件，沿用规划器原本的「缺失则隐藏图标」降级。
 - 新出身里简单字面值的 `AddContextStatBonus`（如 Pariah 的敏捷/智力 +5、来自出身时刻的技能加值）会作为静态加成进入规划器，与上游规划器对原版出身的算法一致；带条件 getter 的加成不计入。仅用于视觉表现的内部占位 fact（无名称/描述/选项）已从模组数据中剔除，不显示为空白按钮。
 - `OriginsOfTheExpanse` 自带的 `zhCN.json` 内容实际是英文，因此中文界面下该模组新增条目按英文显示，没有另做翻译；其余语言使用模组自带文本，缺失时回退英文。
-- 重新生成数据：`node _modlab/build_mods.js`（需本机仍装有这四个模组；模板与统计见 `_modlab/build_report.txt`）。`_modlab/` 里的测试与抓取脚本只是临时工具，不影响运行，可以整体删除。
+- 重新生成数据：先备好四个模组的解包目录（含 `Blueprints` 与 `Localization`），再运行 `node _modlab/build_mods.js`；可用环境变量 `RT_MODS_DIR` 指向解包根目录，否则默认从游戏的 `Modifications` 读取。2026-12-20 同步时的临时解包在 `_modlab/installed_mods/`，模板与统计在 `_modlab/build_report.txt`。`_modlab/` 已被 `.gitignore` 忽略，只是本地脚本与临时工具，不影响运行，可以整体删除。
 
 ---
 
@@ -74,10 +74,12 @@
 
 ```
 start.bat / stop.bat        启动 / 停止本地服务器（纯 ASCII，CRLF）
-server.js                   零依赖静态服务器，node server.js [port]，默认 8123
+server.js                   零依赖静态服务器；node server.js [port] [--open] 前台运行，默认优先 8123，端口不可用自动回退；--stop 按状态文件停止健康实例
+.rtplanner-server.json      运行时状态（pid、实际端口、URL），由 server.js 生成，不提交 Git
 index.html                  入口（含默认语言 cn 的小脚本）
 mods-data.js                模组内容数据（build_mods.js 生成）
 mods-runtime.js             模组开关面板、数据/本地化过滤与构筑码扩展
+feature-desc.js             固定特性只读说明弹窗
 _modlab/                    模组数据生成脚本、测试脚本与临时工具（可删除）
 __data.json                 角色与预设数据
 _app/immutable/             前端 JS/CSS
@@ -96,16 +98,21 @@ _backup/                    原始未改动文件（含 _backup/rtmods/ 下本�
 
 手机浏览器直接打开上面那条链接就能用，不必装任何东西。存档存在浏览器 `localStorage` 里，**手机和电脑各存各的**，互不同步；想跨设备搬档案，用页面上的 **Copy build code** / **Load Code** 复制粘贴一段配置即可。
 
-为了能放在 `/<仓库名>/` 这种子路径下运行，另外改了三处绝对路径（原文件备份在 `_backup/ghpages/`）：
+为了能放在 `/<仓库名>/` 这种子路径下运行，另外把绝对路径改成了相对路径（2026-12-20 同步后对应文件为新的带哈希版本，旧版备份在 `_backup/`）：
 
 | 文件 | 原 | 改 |
 | --- | --- | --- |
-| `_app/immutable/nodes/0.cFHp6BUV.js` | `fetch(\`/localization/facts/...\`)` | `fetch(\`localization/facts/...\`)` |
-| `_app/immutable/nodes/2.CAdulc1G.js` | 同上 | 同上 |
+| `_app/immutable/nodes/0.DqrjO9Qw.js` | `fetch(\`/localization/facts/...\`)` | `fetch(\`localization/facts/...\`)` |
+| `_app/immutable/nodes/2.CgImBOSi.js` | 同上 | 同上 |
 | `index.html` | 同上 + `src="/nexus-logo.svg"` | 同上 + `./nexus-logo.svg` |
-| `_app/immutable/nodes/2.CAdulc1G.js` | `src=\`/icons/...\``（4 处）、`src=\`/backgrounds/...\``（2 处） | 去掉开头的 `/`，图标与背景图才在子路径下加载 |
+| `_app/immutable/nodes/2.CgImBOSi.js` | `src=\`/icons/...\``（4 处）、`src=\`/backgrounds/...\``（2 处） | 去掉开头的 `/`，图标与背景图才在子路径下加载 |
 
-仓库根目录还放了 `.nojekyll`——没有它，GitHub Pages 的 Jekyll 会吃掉 `_app/` 这种下划线开头的目录，页面直接白屏。改完这些，根路径（本地 `127.0.0.1:8123`）和子路径（Pages）都能跑。
+仓库根目录还放了 `.nojekyll`——没有它，GitHub Pages 的 Jekyll 会吃掉 `_app/` 这种下划线开头的目录，页面直接白屏。改完这些，本地根路径（默认 `127.0.0.1:8123`，不可用时自动换端口）和子路径（Pages）都能跑。
+
+## 上游同步记录
+
+- **2026-12-20**：同步上游新版静态站与数据（`_app/` 入口、节点、资源与 `localization/facts/` 8 种语言文件；新的名称/描述引用格式与预置数据），重新应用中文默认语言、路径相对化、预设解锁、固定特性说明、模组面板与 v3/v4 构筑码注入；用四个模组的新解包目录重烘 `mods-data.js`，模组内容与同步前一致。四个模组的回归测试在新站点上全部通过。同步前的整站备份在 `_backup/sync-20261220/`。
+- 上游新增的 `showSecretCharacters` 设置与第三个秘密角色逻辑随本次同步保留；四个内容模组开关以及旧的版本 3 构筑码行为不变。
 
 ## 目录里有什么
 

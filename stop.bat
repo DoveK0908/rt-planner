@@ -1,6 +1,20 @@
 @echo off
 setlocal
-set "PORT=8123"
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":%PORT%" ^| findstr "LISTENING"') do taskkill /PID %%a /F >nul 2>nul
-echo Stopped any local server listening on port %PORT%.
-exit /b 0
+cd /d "%~dp0"
+
+where node >nul 2>nul
+if errorlevel 1 (
+  echo [ERROR] Node.js was not found on PATH.
+  echo Close the RT Planner server window instead.
+  echo.
+  pause
+  exit /b 1
+)
+
+node server.js --stop
+if errorlevel 1 (
+  echo.
+  pause
+  exit /b 1
+)
+endlocal

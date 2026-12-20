@@ -1,2 +1,4 @@
+_modlab/
 _backup/
 *.zip
+.rtplanner-server.json
