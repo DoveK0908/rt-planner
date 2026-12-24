@@ -21,12 +21,15 @@
   const BASE_WIDTHS = (DATA && DATA.baseWidths) || {};
   const ORDER = (DATA && DATA.order) || [];
   const MODS = (DATA && DATA.mods) || {};
+  const CODEC = (DATA && DATA.codec) || { latest: 4, widths: {} };
   const HINTS = {
     homeworlds: "8 个新起源故乡与相关天赋",
     psykers: "6 个新灵能学派、灵能职业与升格特性",
     biomancy: "生物系灵能者的新能力与天赋",
-    origins: "3 个新出身：Pariah、Augmenticist、Unsanctioned Psyker"
+    origins: "3 个新出身：Pariah、Augmenticist、Unsanctioned Psyker",
+    extraorigins: "选择职业训练计入天赋还是能力（二选一）"
   };
+  const EXTRA_MODE_VALUES = ["talent", "ability"];
   const newFactIds = new Set();
   for (const mk of ORDER) for (const id of Object.keys((MODS[mk] && MODS[mk].facts) || {})) newFactIds.add(id);
   // (owner fact, group, added feature) triples introduced by mods into existing
@@ -68,7 +71,11 @@
     for (const k of ORDER) s[k] = false;
     try {
       const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-      for (const k of ORDER) if (raw && raw[k] === true) s[k] = true;
+      for (const k of ORDER) {
+        if (k === "extraorigins") {
+          if (raw && EXTRA_MODE_VALUES.includes(raw[k])) s[k] = raw[k];
+        } else if (raw && raw[k] === true) s[k] = true;
+      }
     } catch (e) { /* ignore corrupt state, default off */ }
     return s;
   }
@@ -79,6 +86,15 @@
 
   function baseWidth(raw) {
     const w = BASE_WIDTHS[mapGroup(raw)];
+    return typeof w === "number" ? w : undefined;
+  }
+  // Width used by a specific build-code version.  Version 3 = base-game
+  // dictionaries; 4 = entries from the first four content mods; 5 = also
+  // ExtraOrigins, whose AscensionTalent entries cross a power-of-two boundary.
+  function widthFor(version, raw) {
+    const v = String(version);
+    const table = v === "3" ? BASE_WIDTHS : CODEC.widths && CODEC.widths[v];
+    const w = table && table[mapGroup(raw)];
     return typeof w === "number" ? w : undefined;
   }
 
@@ -137,6 +153,25 @@
     }
     return false;
   }
+  // True when the build stores a selection that only exists in ExtraOrigins'
+  // appended dictionary entries.  Such builds need the version-5 widths.
+  function needsExtraDict(build) {
+    const ids = new Set(Object.keys((MODS.extraorigins && MODS.extraorigins.facts) || {}));
+    if (!ids.size || !build) return false;
+    for (const p of [build.OriginPath, build.FirstCareerPath, build.SecondCareerPath, build.ExemplarPath]) {
+      if (!p) continue;
+      if (p.id && ids.has(p.id)) return true;
+      for (const le of p.levelingEntries || []) {
+        for (const feat of le.features || []) if (ids.has(feat)) return true;
+        for (const sel of le.selections || []) if (sel && ids.has(sel.fact)) return true;
+      }
+    }
+    return false;
+  }
+  function codecVersion(build) {
+    if (needsExtraDict(build)) return CODEC.latest || 5;
+    return needsV4(build) ? 4 : 3;
+  }
 
   // ---- payload transform --------------------------------------------------
   function transformPayload(opts) {
@@ -149,12 +184,30 @@
           if (!state[mk]) continue;
           const m = MODS[mk];
           if (!m) continue;
+          if (mk === "extraorigins") {
+            // ExtraOrigins only adds training choices through its hidden root
+            // feature. Grant that root to the origin-path fact and expose only
+            // the selected mode's offers and reachable facts.
+            const mode = m.modes && m.modes[state[mk]];
+            if (!mode || !mode.root) continue;
+            const owner = fd[mode.owner];
+            if (!owner) { console.warn("rtMods: origin owner missing:", mode.owner); continue; }
+            if (!Array.isArray(owner.AddFacts)) owner.AddFacts = [];
+            if (!owner.AddFacts.includes(mode.rootId)) owner.AddFacts.push(mode.rootId);
+            fd[mode.rootId] = JSON.parse(JSON.stringify(mode.root));
+            for (const id of mode.factIds || []) {
+              const f = m.facts && m.facts[id];
+              if (f) fd[id] = JSON.parse(JSON.stringify(f));
+            }
+            continue;
+          }
+          const groupSource = m.baseGroups || {};
           // 1) extend existing base facts' AddChoices groups
-          for (const bid of Object.keys(m.baseGroups || {})) {
+          for (const bid of Object.keys(groupSource)) {
             const bf = fd[bid];
             if (!bf) { console.warn("rtMods: base fact missing:", bid); continue; }
             if (!Array.isArray(bf.AddChoices)) bf.AddChoices = [];
-            const groups = m.baseGroups[bid];
+            const groups = groupSource[bid];
             for (const g of Object.keys(groups)) {
               const e = groups[g];
               let target = bf.AddChoices.find((x) => x.Group === g);
@@ -167,7 +220,8 @@
           }
           // 2) add the mod's own facts (cloned: the app mutates Prerequisite in place)
           for (const id of Object.keys(m.facts || {})) {
-            fd[id] = JSON.parse(JSON.stringify(m.facts[id]));
+            const f = m.facts[id];
+            if (f) fd[id] = JSON.parse(JSON.stringify(f));
           }
         }
       }
@@ -177,7 +231,7 @@
     return opts;
   }
 
-  window.__rtMods = { state, order: ORDER.slice(), applyDicts, transformPayload, needsV4, baseWidth };
+  window.__rtMods = { state, order: ORDER.slice(), applyDicts, transformPayload, needsV4, needsExtraDict, codecVersion, widthFor, baseWidth };
 
   // ---- localization -------------------------------------------------------
   // The app fetches localization/facts/{name,description}/<locale>.json during
@@ -230,6 +284,13 @@
 #rt-mods-panel input[type=checkbox]{margin:2px 0 0;width:14px;height:14px;flex:0 0 auto;accent-color:#7fbf9f;cursor:pointer}
 #rt-mods-panel .rtm-name{display:block;font-weight:500;color:#f0f5f1}
 #rt-mods-panel .rtm-hint{display:block;font-size:11px;line-height:1.35;color:#9fb3a9;margin-top:1px}
+#rt-mods-panel .rtm-extra{padding:4px 0 5px;border-top:1px solid rgba(128,176,152,.16);margin-top:3px}
+#rt-mods-panel .rtm-modes{display:flex;flex-direction:column;gap:1px;margin:3px 0 0}
+#rt-mods-panel .rtm-mode{display:block;width:100%;box-sizing:border-box;text-align:left;cursor:pointer;border:1px solid transparent;border-radius:6px;background:transparent;padding:4px 6px;color:#dce8e1;font:inherit}
+#rt-mods-panel .rtm-mode:hover{background:rgba(128,176,152,.12)}
+#rt-mods-panel .rtm-mode[aria-pressed=true]{border-color:rgba(127,191,159,.55);background:rgba(127,191,159,.16)}
+#rt-mods-panel .rtm-mode-text{display:block;font-size:12px;line-height:1.35;color:#dce8e1}
+#rt-mods-panel .rtm-mode-hint{display:block;font-size:10.5px;line-height:1.3;color:#8fa59a}
 #rt-mods-panel .rtm-note{margin:7px 0 0;padding-top:7px;border-top:1px solid rgba(128,176,152,.22);font-size:11px;line-height:1.4;color:#9fb3a9}
 `;
     document.head.appendChild(style);
@@ -269,6 +330,56 @@
     for (const mk of ORDER) {
       const m = MODS[mk];
       if (!m) continue;
+      if (mk === "extraorigins") {
+        // This mod is not on/off: its training modes are mutually exclusive.
+        // It uses buttons rather than inputs, keeping the four original
+        // checkbox switches as the panel's only inputs.
+        const box = document.createElement("div");
+        box.className = "rtm-extra";
+        const title = document.createElement("span");
+        title.className = "rtm-name";
+        title.textContent = m.label || "额外起源";
+        box.appendChild(title);
+        const hint = document.createElement("span");
+        hint.className = "rtm-hint";
+        hint.textContent = "两种模式任选其一，也可关闭";
+        box.appendChild(hint);
+        const modes = document.createElement("div");
+        modes.className = "rtm-modes";
+        modes.setAttribute("role", "radiogroup");
+        modes.setAttribute("aria-label", "额外起源模式");
+        const options = [
+          ["off", "关闭", "不加载额外起源内容"],
+          ["talent", "天赋训练", "21 个额外职业训练选项，计入天赋"],
+          ["ability", "能力训练", "21 个额外职业训练选项，计入能力"]
+        ];
+        for (const [value, name, desc] of options) {
+          const opt = document.createElement("button");
+          opt.type = "button";
+          opt.className = "rtm-mode";
+          opt.dataset.extraoriginMode = value;
+          const active = (state.extraorigins || false) === (value === "off" ? false : value);
+          opt.setAttribute("aria-pressed", String(active));
+          opt.addEventListener("click", () => {
+            try { if (typeof window.__rtSaveSync === "function") window.__rtSaveSync(); } catch (e) {}
+            state.extraorigins = value === "off" ? false : value;
+            saveState();
+            location.reload();
+          });
+          const tx = document.createElement("span");
+          tx.className = "rtm-mode-text";
+          tx.textContent = name;
+          const ds = document.createElement("span");
+          ds.className = "rtm-mode-hint";
+          ds.textContent = desc;
+          tx.appendChild(ds);
+          opt.appendChild(tx);
+          modes.appendChild(opt);
+        }
+        box.appendChild(modes);
+        body.appendChild(box);
+        continue;
+      }
       const row = document.createElement("label");
       row.className = "rtm-row";
       const cb = document.createElement("input");
@@ -300,7 +411,7 @@
     }
     const note = document.createElement("p");
     note.className = "rtm-note";
-    note.textContent = "按需开启；切换会刷新页面并保留构筑。关闭某模组时，该模组相关的已选内容会被移除。";
+    note.textContent = "按需开启或选择训练方式；切换会刷新页面并保留构筑。关闭时，相关的已选内容会被移除。";
     body.appendChild(note);
     panel.appendChild(body);
     document.body.appendChild(panel);
