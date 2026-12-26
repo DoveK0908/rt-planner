@@ -27,7 +27,8 @@
     psykers: "6 个新灵能学派、灵能职业与升格特性",
     biomancy: "生物系灵能者的新能力与天赋",
     origins: "3 个新出身：Pariah、Augmenticist、Unsanctioned Psyker",
-    extraorigins: "选择职业训练计入天赋还是能力（二选一）"
+    extraorigins: "选择职业训练计入天赋还是能力（二选一）",
+    rtastartes: "变节阿斯塔特：起源、三大职阶、智库术法"
   };
   const EXTRA_MODE_VALUES = ["talent", "ability"];
   const newFactIds = new Set();
@@ -168,12 +169,102 @@
     }
     return false;
   }
+  // True when the build uses anything from RTAstartes (its own facts, or a
+  // choice it adds to a base group).  Such builds need version-6 widths.
+  function needsRtaDict(build) {
+    const mod = MODS.rtastartes;
+    if (!mod || !mod.facts || !build) return false;
+    const ids = new Set(Object.keys(mod.facts));
+    const added = [];
+    const bg = mod.baseGroups || {};
+    for (const owner of Object.keys(bg)) {
+      for (const g of Object.keys(bg[owner] || {})) {
+        for (const id of (bg[owner][g] && bg[owner][g].add) || []) added.push({ owner, group: g, fact: id });
+      }
+    }
+    for (const p of [build.OriginPath, build.FirstCareerPath, build.SecondCareerPath, build.ExemplarPath]) {
+      if (!p) continue;
+      const owned = new Set();
+      if (p.id) { if (ids.has(p.id)) return true; owned.add(p.id); }
+      for (const le of p.levelingEntries || []) {
+        for (const feat of le.features || []) if (ids.has(feat)) return true;
+        for (const sel of le.selections || []) {
+          if (!sel || !sel.fact) continue;
+          if (ids.has(sel.fact)) return true;
+          for (const d of added) if (d.fact === sel.fact && d.group === sel.group && owned.has(d.owner)) return true;
+        }
+      }
+    }
+    return false;
+  }
   function codecVersion(build) {
-    if (needsExtraDict(build)) return CODEC.latest || 5;
+    if (needsRtaDict(build)) return CODEC.latest || 6;
+    if (needsExtraDict(build)) return 5;
     return needsV4(build) ? 4 : 3;
   }
 
+  // ---- RTAstartes: victory / darkest hour events allowed by the mod's DLL --------
+  // RTAstartes' Prerequisite_Meet_Patch postfix lets a unit whose origin is the
+  // Renegade Astartes (SpaceMarine fact) satisfy the prerequisite of six base
+  // event features.  Mirror that rule here as OR(original prerequisite, origin).
+  const RTAS_ORIGIN_ID = "7c1f6a2e4b8d4e0f9a3c5d7b2e1f4a60";
+  const RTAS_EVENTS = [
+    "dd15357977564606a598b5454f4fb37c", // MomentOfTriumph_Glory_Militarum_Feature     — 辉煌荣耀
+    "18de8919406c4d589a0b74a512f04608", // MomentOfTriumph_FeatOfMind_Navy_Feature      — 巅峰成就
+    "4307806003254495a4ab2d72cdc17afe", // MomentOfTriumph_GreatDeed_Militarum_Feature  — 伟大壮举
+    "4385c080dade487fa7b743b5e2600662", // DarkestHour_DarkSigns_Navy_Feature           — 严峻征兆
+    "bdb92a5b23374aa5be57e0e37f76e65f", // DarkestHour_Shame_Militarum_Feature          — 耻辱烙印
+    "78797666bb9f4a4a81dea0a6e9c21d65"  // DarkestHour_Tortures_Militarum_Feature       — 痛苦阴影
+  ];
+  function rtaOriginPrereq() {
+    return { Fact: RTAS_ORIGIN_ID, MinRank: 1, Not: false, Type: "PrereqFact" };
+  }
+  function hasRtaBranch(p) {
+    if (!p || p.Type !== "PrereqComposite" || p.Op !== "Or" || !Array.isArray(p.Elements)) return false;
+    return p.Elements.some((e) => e && e.Type === "PrereqFact" && e.Fact === RTAS_ORIGIN_ID && e.Not === false);
+  }
+  function allowRtaMoments(fd) {
+    for (const id of RTAS_EVENTS) {
+      const f = fd[id];
+      if (!f) { console.warn("rtMods: RTAstartes event fact missing:", id); continue; }
+      const pre = f.Prerequisite;
+      if (hasRtaBranch(pre)) continue;
+      const branches = [];
+      if (pre) branches.push(pre);
+      branches.push(rtaOriginPrereq());
+      f.Prerequisite = { Op: "Or", Elements: branches, Not: false, Type: "PrereqComposite" };
+    }
+  }
+
   // ---- payload transform --------------------------------------------------
+  // RTAstartes: the role chooser's heading is rendered from the payload's
+  // localization table (UI:GroupLabel:ChargenPsyker) rather than getGroupName().
+  // Wrap that entry with a conditional getter, so the heading follows the same
+  // "Renegade Astartes origin selected" rule as the slot label.  Other dialogs
+  // read other keys and keep their own headings.  Guarded per dictionary so a
+  // second transform pass over the same payload stays idempotent.
+  const rtasTitlePatched = new WeakSet();
+  function patchRtaGroupTitle(localization) {
+    if (!localization || typeof localization !== "object") return;
+    for (const lang of Object.keys(localization)) {
+      const dict = localization[lang];
+      if (!dict || typeof dict !== "object" || rtasTitlePatched.has(dict)) continue;
+      rtasTitlePatched.add(dict);
+      for (const key of ["UI:GroupLabel:ChargenPsyker", "UI:GroupHint:ChargenPsyker"]) {
+        const orig = dict[key];
+        if (typeof orig !== "string") continue;
+        try {
+          Object.defineProperty(dict, key, {
+            configurable: true,
+            enumerable: true,
+            get() {
+              return state.rtastartes && rtasSelected() ? rtasName() : orig;
+            },
+          });
+        } catch (e) {}
+      }
+    }
+  }
   function transformPayload(opts) {
     try {
       const entries = (opts && opts.data) || [];
@@ -223,6 +314,10 @@
             const f = m.facts[id];
             if (f) fd[id] = JSON.parse(JSON.stringify(f));
           }
+          if (mk === "rtastartes") {
+            allowRtaMoments(fd);
+            patchRtaGroupTitle(entry.data.localization);
+          }
         }
       }
     } catch (err) {
@@ -231,7 +326,94 @@
     return opts;
   }
 
-  window.__rtMods = { state, order: ORDER.slice(), applyDicts, transformPayload, needsV4, needsExtraDict, codecVersion, widthFor, baseWidth };
+  window.__rtMods = { state, order: ORDER.slice(), applyDicts, transformPayload, needsV4, needsExtraDict, needsRtaDict, codecVersion, widthFor, baseWidth };
+
+  // ---- RTAstartes: rename the ChargenPsyker slot to the Astartes origin ----------
+  // With the mod on, the origin's ChargenPsyker group holds the three Astartes
+  // roles.  The planner labels an unfilled slot from the localization singleton's
+  // getGroupName(group).  Patch that method on the same module instance the app
+  // imports: only while the Renegade Astartes origin is the chosen origin, the
+  // unfilled ChargenPsyker slot reads 变节阿斯塔特 (localized).
+  // Base origin 合法灵能者 keeps its original label, since the test is conditional.
+  const rtasLabels = { loc: null, orig: null, touched: new WeakMap(), queued: false };
+  function rtasLocale() {
+    try { return localStorage.getItem("lang") || "cn"; } catch (e) { return "cn"; }
+  }
+  function rtasName() {
+    const m = MODS.rtastartes, l = rtasLocale();
+    return (m && m.loc && m.loc[l] && m.loc[l].name && m.loc[l].name[RTAS_ORIGIN_ID]) || "变节阿斯塔特";
+  }
+  function rtasSelected() {
+    if (!state.rtastartes) return false;
+    const name = rtasName();
+    for (const b of document.querySelectorAll("button.w-full.input")) {
+      if (b.querySelector("span.text-gray-400.italic")) continue;
+      if (b.innerText.trim() === name) return true;
+    }
+    return false;
+  }
+  function rtasBaseLabel() {
+    if (!rtasLabels.loc || !rtasLabels.orig) return "合法灵能者";
+    try { return rtasLabels.orig.call(rtasLabels.loc, "ChargenPsyker") || "合法灵能者"; } catch (e) { return "合法灵能者"; }
+  }
+  function fixRtasLabels() {
+    if (!state.rtastartes) return;
+    const chosen = rtasSelected(), name = rtasName(), base = rtasBaseLabel();
+    for (const b of document.querySelectorAll("button.w-full.input")) {
+      const sp = b.querySelector("span.text-gray-400.italic");
+      if (!sp) continue;
+      if (rtasLabels.touched.has(sp)) {
+        if (!chosen) {
+          if (sp.textContent === name) sp.textContent = base;
+          rtasLabels.touched.delete(sp);
+        }
+      } else if (chosen && sp.textContent === base) {
+        rtasLabels.touched.set(sp, base);
+        sp.textContent = name;
+      }
+    }
+  }
+  function scheduleRtasLabels() {
+    if (!state.rtastartes || rtasLabels.queued) return;
+    rtasLabels.queued = true;
+    const run = () => { rtasLabels.queued = false; try { fixRtasLabels(); } catch (e) {} };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run); else setTimeout(run, 16);
+  }
+  function patchRtasLabels() {
+    if (!state.rtastartes) return;
+    const hrefs = [...document.querySelectorAll('link[rel="modulepreload"]')]
+      .map((l) => l.getAttribute("href") || "")
+      .filter((h) => /\/_app\/immutable\/chunks\/[^/]+\.js$/.test(h));
+    for (const href of hrefs) {
+      import(new URL(href, location.href).href).then((ns) => {
+        const loc = ns && ns.G;
+        if (!loc || typeof loc.getGroupName !== "function" || rtasLabels.loc) return;
+        const proto = Object.getPrototypeOf(loc);
+        rtasLabels.loc = loc;
+        rtasLabels.orig = proto.getGroupName;
+        proto.getGroupName = function (group) {
+          if (group === "ChargenPsyker" && state.rtastartes && rtasSelected()) {
+            const nm = this.getFactName(RTAS_ORIGIN_ID) || rtasName();
+            if (nm) return nm;
+          }
+          return rtasLabels.orig.call(this, group);
+        };
+        scheduleRtasLabels();
+      }).catch(() => {});
+    }
+  }
+  if (state.rtastartes) {
+    try {
+      patchRtasLabels();
+      const startWatch = () => {
+        try {
+          new MutationObserver(scheduleRtasLabels).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+        } catch (e) {}
+        scheduleRtasLabels();
+      };
+      if (document.documentElement) startWatch(); else document.addEventListener("DOMContentLoaded", startWatch, { once: true });
+    } catch (e) {}
+  }
 
   // ---- localization -------------------------------------------------------
   // The app fetches localization/facts/{name,description}/<locale>.json during
