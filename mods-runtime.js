@@ -28,7 +28,7 @@
     biomancy: "生物系灵能者的新能力与天赋",
     origins: "3 个新出身：Pariah、Augmenticist、Unsanctioned Psyker",
     extraorigins: "选择职业训练计入天赋还是能力（二选一）",
-    rtastartes: "变节阿斯塔特：起源、三大职阶、智库术法"
+    rtastartes: "变节阿斯塔特：起源、四大职阶、智库术法与连祷文"
   };
   const EXTRA_MODE_VALUES = ["talent", "ability"];
   const newFactIds = new Set();
@@ -329,8 +329,8 @@
   window.__rtMods = { state, order: ORDER.slice(), applyDicts, transformPayload, needsV4, needsExtraDict, needsRtaDict, codecVersion, widthFor, baseWidth };
 
   // ---- RTAstartes: rename the ChargenPsyker slot to the Astartes origin ----------
-  // With the mod on, the origin's ChargenPsyker group holds the three Astartes
-  // roles.  The planner labels an unfilled slot from the localization singleton's
+  // With the mod on, the origin's ChargenPsyker group holds the four Astartes
+  // roles (including the Chaplain added in 1.2.0).  The planner labels an unfilled slot from the localization singleton's
   // getGroupName(group).  Patch that method on the same module instance the app
   // imports: only while the Renegade Astartes origin is the chosen origin, the
   // unfilled ChargenPsyker slot reads 变节阿斯塔特 (localized).
